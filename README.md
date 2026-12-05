@@ -8,7 +8,7 @@ External monitor for [tradestats.dev](https://tradestats.dev). A GitHub Actions 
 | `catalog` | `GET /api/v1/get_catalog` (also records each country's latest month) |
 | `mcp` | `POST /mcp` (MCP `initialize`) |
 | `data` | `GET /api/v1/get_item_summary?reporter=JP&flow=import&code=850760` |
-| `pages` | `GET /en/` |
+| `pages` | `GET /en/compare/` |
 
 The result is posted to `https://tradestats.dev/status/report` and shown at <https://tradestats.dev/status> (current state, observed uptime, data freshness, incidents).
 

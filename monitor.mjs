@@ -32,7 +32,7 @@ const CHECKS = [
     let j = null; try { j = JSON.parse(r.text); } catch { /* not JSON */ }
     return { ok: r.res.status === 200 && j && !j.error, code: r.res.status, ms: r.ms };
   }],
-  ['pages', async () => { const r = await http('/en/'); return { ok: r.res.status === 200 && r.text.length > 1000, code: r.res.status, ms: r.ms }; }],
+  ['pages', async () => { const r = await http('/en/compare/'); return { ok: r.res.status === 200 && r.text.length > 1000, code: r.res.status, ms: r.ms }; }],
 ];
 
 async function run(name, fn) {
