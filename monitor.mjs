@@ -59,7 +59,9 @@ async function run(name, fn) {
   }
 }
 
-const results = await Promise.all(CHECKS.map(([name, fn]) => run(name, fn)));
+// one after another, about 300 ms apart: the service allows 5 requests per second per address, and nine at once drew a 429 (then a retry) on every round
+const results = [];
+for (const [name, fn] of CHECKS) { results.push(await run(name, fn)); await new Promise((r) => setTimeout(r, 300)); }
 const catalog = results.find((r) => r.name === 'catalog')?.catalog ?? [];
 results.push({ name: 'freshness', ok: !stale(catalog, new Date()), code: null, ms: 0 });
 const payload = { ts: new Date().toISOString(), checks: results.map(({ name, ok, ms, code }) => ({ name, ok: Boolean(ok), ms: Math.round(ms), code })), catalog };
