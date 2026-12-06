@@ -1,6 +1,8 @@
-// External monitor for tradestats.dev. Runs on GitHub Actions (outside Cloudflare) every 5 minutes, makes five read-only checks and posts the
+// External monitor for tradestats.dev. Runs on GitHub Actions (outside Cloudflare) every 5 minutes, makes read-only checks and posts the
 // result to https://tradestats.dev/status/report, which feeds https://tradestats.dev/status.
 // It is a record of what was observed, not a promise of availability. The only secret is STATUS_TOKEN (a repository secret).
+import { shouldAlert, stale, near } from './rules.mjs';
+
 const BASE = process.env.BASE_URL ?? 'https://tradestats.dev';
 const TOKEN = process.env.STATUS_TOKEN;
 const UA = 'tradestats-monitor/1.0 (+https://github.com/washutrading/tradestats-monitor)';
@@ -12,6 +14,13 @@ async function http(path, init = {}) {
   const text = await res.text();
   return { res, text, ms: performance.now() - t0 };
 }
+
+// one recorded figure per country (US dollars, imports of 850760 in 2024-01, read 2026-12-06): the data answers and has not changed beyond a revision
+const canary = (reporter, expected) => async () => {
+  const r = await http(`/api/v1/get_series?reporter=${reporter}&flow=import&code=850760&from=2024-01&to=2024-01&include_signals=false`);
+  let j = null; try { j = JSON.parse(r.text); } catch { /* not JSON */ }
+  return { ok: r.res.status === 200 && near(j?.rows?.[0]?.value_usd, expected), code: r.res.status, ms: r.ms };
+};
 
 // each check returns { ok, code, ms, extra? }; one retry after 3 s so a single dropped packet is not reported as a failure
 const CHECKS = [
@@ -32,6 +41,9 @@ const CHECKS = [
     let j = null; try { j = JSON.parse(r.text); } catch { /* not JSON */ }
     return { ok: r.res.status === 200 && j && !j.error, code: r.res.status, ms: r.ms };
   }],
+  ['data_us', canary('US', 1634317641)],
+  ['data_gb', canary('GB', 252064904)],
+  ['data_eu', canary('EU', 1674719918)],
   ['pages', async () => { const r = await http('/en/compare/'); return { ok: r.res.status === 200 && r.text.length > 1000, code: r.res.status, ms: r.ms }; }],
 ];
 
@@ -49,10 +61,19 @@ async function run(name, fn) {
 
 const results = await Promise.all(CHECKS.map(([name, fn]) => run(name, fn)));
 const catalog = results.find((r) => r.name === 'catalog')?.catalog ?? [];
+results.push({ name: 'freshness', ok: !stale(catalog, new Date()), code: null, ms: 0 });
 const payload = { ts: new Date().toISOString(), checks: results.map(({ name, ok, ms, code }) => ({ name, ok: Boolean(ok), ms: Math.round(ms), code })), catalog };
 console.log(JSON.stringify(payload));
 
 if (!TOKEN) { console.error('STATUS_TOKEN is not set'); process.exit(1); }
+// the status as it was before this report, to tell a first failure from a second one
+let previous = null;
+try { const s = await http('/status.json'); previous = s.res.status === 200 ? JSON.parse(s.text) : null; } catch { /* unreadable */ }
+
 const res = await fetch(`${BASE}/status/report`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-status-token': TOKEN, 'user-agent': UA }, body: JSON.stringify(payload), signal: AbortSignal.timeout(TIMEOUT_MS) });
 console.log('report', res.status);
 if (!res.ok) process.exit(1);
+if (shouldAlert(payload.checks, previous)) {
+  console.error(`ALERT: checks failed twice in a row: ${payload.checks.filter((c) => !c.ok).map((c) => c.name).join(', ')}`);
+  process.exit(1); // a failed run makes GitHub send its notification
+}
