@@ -36,6 +36,11 @@ const CHECKS = [
     const r = await http('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body });
     return { ok: r.res.status === 200 && /serverInfo/.test(r.text), code: r.res.status, ms: r.ms };
   }],
+  ['mcp_core', async () => {
+    const r = await http('/mcp/core', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+    let n = 0; try { n = JSON.parse(r.text.match(/\{.*\}/s)[0])?.result?.tools?.length ?? 0; } catch { /* not JSON */ }
+    return { ok: r.res.status === 200 && n >= 5, code: r.res.status, ms: r.ms };
+  }],
   ['data', async () => {
     const r = await http('/api/v1/get_item_summary?reporter=JP&flow=import&code=850760');
     let j = null; try { j = JSON.parse(r.text); } catch { /* not JSON */ }
